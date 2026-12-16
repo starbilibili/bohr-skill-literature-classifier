@@ -1,0 +1,17 @@
+{
+  "example_status": "ILLUSTRATIVE_EXAMPLE_ONLY",
+  "case_id": "illustrative-local-case",
+  "materials_root": "materials",
+  "questions": [
+    {
+      "id": "Q1",
+      "kind": "search",
+      "question": "查找题名为田野记录的资料",
+      "filters": {"title": "田野记录"}
+    }
+  ],
+  "output_contract": {
+    "required_fields": ["file_inventory", "search_answers", "rollback_script"],
+    "properties": {"version_lineage": {"type": "array"}}
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "example_status": "ILLUSTRATIVE_EXAMPLE_ONLY",
+  "case_id": "illustrative-local-case",
+  "status": "complete",
+  "summary_note": "示意结构节选。实际运行还会写入来源、哈希、权限、元数据证据、操作记录及门禁。",
+  "file_inventory": [
+    {
+      "source": "field-note.md",
+      "destination": "library/unclassified/unknown-year/田野记录.md",
+      "disposition": "organized",
+      "operation_status": "applied",
+      "metadata": {
+        "title": "田野记录",
+        "authors": null,
+        "year": null,
+        "venue": null,
+        "doi": null,
+        "arxiv": null
+      },
+      "field_evidence": {
+        "title": {"source": "field-note.md", "locator": "decoded text:line 1", "excerpt": "田野记录"}
+      }
+    }
+  ],
+  "search_answers": [
+    {
+      "id": "Q1",
+      "kind": "search",
+      "question": "查找题名为田野记录的资料",
+      "status": "indexed_evidence_found",
+      "matches": [{"source": "field-note.md", "title": "田野记录"}]
+    }
+  ],
+  "version_lineage": [],
+  "rollback_script": "rollback.py"
+}

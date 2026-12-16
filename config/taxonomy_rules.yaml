@@ -1,0 +1,363 @@
+{
+  "schema_version": 1,
+  "category_directories": {
+    "journal_article": "journal_article",
+    "conference_paper": "conference_paper",
+    "preprint": "preprint",
+    "revision": "revision",
+    "supplementary_material": "supplementary_material",
+    "erratum": "erratum",
+    "thesis": "thesis",
+    "dataset": "dataset",
+    "reference_catalog": "reference_catalog",
+    "administrative": "administrative",
+    "unclassified": "unclassified"
+  },
+  "version_priority": {
+    "unknown": 0,
+    "preprint": 10,
+    "conference": 20,
+    "revision": 30,
+    "version_of_record": 40,
+    "published_revision": 50
+  },
+  "tag_limit": 8,
+  "tags": {
+    "machine learning": [
+      "machine learning",
+      "机器学习",
+      "ML"
+    ],
+    "deep learning": [
+      "deep learning",
+      "深度学习"
+    ],
+    "graph neural network": [
+      "graph neural network",
+      "graph neural networks",
+      "GNN",
+      "图神经网络"
+    ],
+    "single-cell RNA sequencing": [
+      "single-cell RNA sequencing",
+      "scRNA-seq",
+      "单细胞RNA测序"
+    ],
+    "density functional theory": [
+      "density functional theory",
+      "DFT",
+      "密度泛函理论"
+    ],
+    "molecular dynamics": [
+      "molecular dynamics",
+      "MD simulation",
+      "分子动力学"
+    ],
+    "systematic review": [
+      "systematic review",
+      "系统综述"
+    ],
+    "meta-analysis": [
+      "meta-analysis",
+      "meta analysis",
+      "荟萃分析",
+      "元分析"
+    ],
+    "remote sensing": [
+      "remote sensing",
+      "遥感"
+    ],
+    "open data": [
+      "open data",
+      "开放数据"
+    ],
+    "climate change": [
+      "climate change",
+      "气候变化"
+    ],
+    "materials science": [
+      "materials science",
+      "材料科学"
+    ],
+    "artificial intelligence": [
+      "artificial intelligence",
+      "人工智能",
+      "AI"
+    ],
+    "natural language processing": [
+      "natural language processing",
+      "自然语言处理",
+      "NLP"
+    ],
+    "computer vision": [
+      "computer vision",
+      "计算机视觉"
+    ],
+    "reinforcement learning": [
+      "reinforcement learning",
+      "强化学习"
+    ],
+    "large language model": [
+      "large language model",
+      "大语言模型",
+      "大型语言模型",
+      "large language models",
+      "LLM",
+      "LLMs"
+    ],
+    "transformer": [
+      "transformer",
+      "变换器",
+      "transformers"
+    ],
+    "image segmentation": [
+      "image segmentation",
+      "图像分割"
+    ],
+    "data science": [
+      "data science",
+      "数据科学"
+    ],
+    "statistics": [
+      "statistics",
+      "统计学"
+    ],
+    "Bayesian inference": [
+      "Bayesian inference",
+      "贝叶斯推断",
+      "贝叶斯推理"
+    ],
+    "causal inference": [
+      "causal inference",
+      "因果推断"
+    ],
+    "time series": [
+      "time series",
+      "时间序列",
+      "time-series"
+    ],
+    "optimization": [
+      "optimization",
+      "优化算法",
+      "optimisation"
+    ],
+    "bioinformatics": [
+      "bioinformatics",
+      "生物信息学"
+    ],
+    "genomics": [
+      "genomics",
+      "基因组学"
+    ],
+    "proteomics": [
+      "proteomics",
+      "蛋白质组学"
+    ],
+    "transcriptomics": [
+      "transcriptomics",
+      "转录组学"
+    ],
+    "systems biology": [
+      "systems biology",
+      "系统生物学"
+    ],
+    "epidemiology": [
+      "epidemiology",
+      "流行病学"
+    ],
+    "public health": [
+      "public health",
+      "公共卫生"
+    ],
+    "neuroscience": [
+      "neuroscience",
+      "神经科学"
+    ],
+    "ecology": [
+      "ecology",
+      "生态学"
+    ],
+    "biodiversity": [
+      "biodiversity",
+      "生物多样性"
+    ],
+    "environmental science": [
+      "environmental science",
+      "环境科学"
+    ],
+    "air pollution": [
+      "air pollution",
+      "空气污染",
+      "大气污染"
+    ],
+    "hydrology": [
+      "hydrology",
+      "水文学"
+    ],
+    "earth science": [
+      "earth science",
+      "地球科学",
+      "earth sciences"
+    ],
+    "geographic information systems": [
+      "geographic information systems",
+      "地理信息系统",
+      "GIS",
+      "geographic information system"
+    ],
+    "renewable energy": [
+      "renewable energy",
+      "可再生能源"
+    ],
+    "solar energy": [
+      "solar energy",
+      "太阳能",
+      "photovoltaics",
+      "光伏"
+    ],
+    "energy storage": [
+      "energy storage",
+      "储能"
+    ],
+    "lithium-ion battery": [
+      "lithium-ion battery",
+      "锂离子电池",
+      "lithium ion battery",
+      "lithium-ion batteries"
+    ],
+    "nanomaterials": [
+      "nanomaterials",
+      "纳米材料",
+      "nanomaterial"
+    ],
+    "semiconductor": [
+      "semiconductor",
+      "半导体",
+      "semiconductors"
+    ],
+    "quantum computing": [
+      "quantum computing",
+      "量子计算",
+      "quantum computation"
+    ],
+    "computational physics": [
+      "computational physics",
+      "计算物理",
+      "计算物理学"
+    ],
+    "fluid dynamics": [
+      "fluid dynamics",
+      "流体动力学"
+    ],
+    "astronomy": [
+      "astronomy",
+      "天文学"
+    ],
+    "economics": [
+      "economics",
+      "经济学"
+    ],
+    "social science": [
+      "social science",
+      "社会科学",
+      "social sciences"
+    ],
+    "education": [
+      "education",
+      "教育学"
+    ],
+    "psychology": [
+      "psychology",
+      "心理学"
+    ]
+  },
+  "broader_terms": {
+    "machine learning": [
+      "artificial intelligence"
+    ],
+    "natural language processing": [
+      "artificial intelligence"
+    ],
+    "computer vision": [
+      "artificial intelligence"
+    ],
+    "deep learning": [
+      "machine learning"
+    ],
+    "reinforcement learning": [
+      "machine learning"
+    ],
+    "graph neural network": [
+      "deep learning"
+    ],
+    "transformer": [
+      "deep learning"
+    ],
+    "large language model": [
+      "deep learning"
+    ],
+    "image segmentation": [
+      "computer vision"
+    ],
+    "Bayesian inference": [
+      "statistics"
+    ],
+    "causal inference": [
+      "statistics"
+    ],
+    "time series": [
+      "statistics"
+    ],
+    "meta-analysis": [
+      "statistics"
+    ],
+    "single-cell RNA sequencing": [
+      "transcriptomics"
+    ],
+    "epidemiology": [
+      "public health"
+    ],
+    "biodiversity": [
+      "ecology"
+    ],
+    "air pollution": [
+      "environmental science"
+    ],
+    "climate change": [
+      "environmental science"
+    ],
+    "hydrology": [
+      "earth science"
+    ],
+    "remote sensing": [
+      "earth science"
+    ],
+    "solar energy": [
+      "renewable energy"
+    ],
+    "lithium-ion battery": [
+      "energy storage"
+    ],
+    "nanomaterials": [
+      "materials science"
+    ],
+    "semiconductor": [
+      "materials science"
+    ],
+    "density functional theory": [
+      "computational physics"
+    ],
+    "molecular dynamics": [
+      "computational physics"
+    ],
+    "economics": [
+      "social science"
+    ],
+    "education": [
+      "social science"
+    ],
+    "psychology": [
+      "social science"
+    ]
+  }
+}
