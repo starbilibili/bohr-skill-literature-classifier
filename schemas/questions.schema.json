@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "questions.schema.json",
+  "title": "Work-order supplemental questions (--questions)",
+  "description": "JSON array transcribed from the work order. Keep the original id and question text. Underscore-prefixed guide keys from questions_skeleton.json are stripped at load time; empty questions and TODO/TBD/placeholder/待填 placeholders are rejected with exit 2.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["question"],
+    "additionalProperties": false,
+    "patternProperties": {
+      "^_": {}
+    },
+    "properties": {
+      "id": {"type": "string"},
+      "question": {"type": "string", "minLength": 1},
+      "kind": {"enum": ["search", "quarantine", "duplicates", "lineage", "operations"]},
+      "filters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "doi": {"type": "string"},
+          "arxiv": {"type": "string"},
+          "sha256": {"type": "string"},
+          "tag": {"type": "string"},
+          "alias": {"type": "string"},
+          "title": {"type": "string"},
+          "path": {"type": "string"},
+          "status": {"type": "string"},
+          "category": {"type": "string"},
+          "year": {"type": "string"},
+          "version": {"type": "string"},
+          "author": {"type": "string"},
+          "authors": {"type": "string"},
+          "venue": {"type": "string"},
+          "destination": {"type": "string"},
+          "citekey": {"type": "string"},
+          "id": {"type": "string"}
+        }
+      }
+    }
+  }
+}

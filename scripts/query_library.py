@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Deterministically query a materialized catalog and its operation evidence."""
 import argparse
+import json
 import re
 from pathlib import Path
 
-from lib_common import ARXIV, DOI, arxiv_family, canonical, normalized_arxiv, normalized_doi, read_json, write_json
+from lib_common import (ARXIV, DOI, arxiv_family, bounded_json, canonical, has_placeholder,
+                        normalized_arxiv, normalized_doi, read_json, write_json)
 
 QUESTION_KEYS = ("questions", "queries", "search_questions", "audit_questions", "retrieval_questions",
                  "search_tasks", "audit_tasks", "search_queries", "audit_queries")
@@ -43,6 +45,7 @@ def case_questions(case):
         value = next((question[k] for k in ("question", "query", "text", "prompt", "request") if question.get(k)), "")
         if not isinstance(value, str):
             return
+        question = {key: item for key, item in question.items() if not str(key).startswith("_")}
         key = (str(question.get("id", question.get("question_id", ""))), value)
         if key not in seen:
             seen.add(key)
@@ -61,6 +64,112 @@ def collect_questions(case, additional=None):
                 combined.append(question)
                 seen.add(question["question"])
     return combined
+
+
+QUESTION_SCHEMA_HINT = {"type": "array", "items": {"id": "string", "question": "string (required, non-empty)",
+                                                  "kind": "search|quarantine|duplicates|lineage|operations (optional)",
+                                                  "filters": "object with known facet keys (optional)"}}
+
+
+def validate_additional_questions(rows):
+    if not isinstance(rows, list):
+        raise ValueError("--questions requires a JSON array of {id, question, kind?, filters?} objects")
+    for index, row in enumerate(rows):
+        if isinstance(row, dict):
+            value = next((row[k] for k in ("question", "query", "text", "prompt", "request")
+                          if isinstance(row.get(k), str)), "")
+        elif isinstance(row, str):
+            value = row
+        else:
+            raise ValueError(f"question entry {index} must be an object or string")
+        if not value.strip():
+            raise ValueError(f"question entry {index} is empty; transcribe the real work-order question text")
+        if has_placeholder(value):
+            raise ValueError(f"placeholder text rejected in question entry {index}")
+    return rows
+
+
+def shrink_answers(answers, max_chars):
+    """Keep stdout a valid JSON list within budget by dropping bulky evidence in stages."""
+    def compact(value):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    text = compact(answers)
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    rows = json.loads(text)
+
+    def fits():
+        return len(compact(rows)) <= max_chars
+
+    def each_match(drop):
+        for answer in rows:
+            for match in answer.get("matches", []):
+                for key in drop:
+                    match.pop(key, None)
+    for answer in rows:
+        if isinstance(answer.get("verification"), dict):
+            answer["verification"] = {"idempotency_passed": answer["verification"].get("idempotency_passed"),
+                                      "full": "_index/verification.json"}
+    each_match(("matched_excerpts", "text_excerpt"))
+    if fits():
+        return compact(rows)
+    each_match(("field_evidence", "tag_evidence"))
+    if fits():
+        return compact(rows)
+    each_match(("aliases", "permissions", "metadata"))
+    for answer in rows:
+        for edge in answer.get("lineage", []):
+            edge.pop("evidence", None)
+    if fits():
+        return compact(rows)
+    for answer in rows:
+        if len(answer.get("question", "")) > 120:
+            answer["question"] = answer["question"][:120]
+        matches = answer.get("matches", [])
+        for keep in (8, 4, 2, 1):
+            if len(matches) > keep:
+                answer["matches"] = matches[:keep]
+                answer["matches_truncated"] = True
+                break
+    if fits():
+        return compact(rows)
+    for answer in rows:
+        answer["matches"] = [{"id": m.get("id"), "source": m.get("source")} for m in answer.get("matches", [])[:2]]
+        answer["matches_truncated"] = True
+        answer["question"] = answer.get("question", "")[:60]
+    if not fits():
+        for answer in rows:
+            answer.pop("lineage", None)
+            answer.pop("scan_events", None)
+    while not fits() and any(a.get("matches") for a in rows):
+        for answer in rows:
+            if answer.get("matches"):
+                answer["matches"] = answer["matches"][:-1]
+                answer["matches_truncated"] = True
+                break
+    return compact(rows)
+
+
+def answers_summary(answers, args):
+    offset = max(0, args.offset)
+    page = answers[offset:offset + args.limit] if args.limit else answers[offset:]
+    rows = [{"id": a.get("id"), "kind": a["kind"], "status": a["status"],
+             "matches": len(a.get("matches", [])),
+             "first_source": a["matches"][0]["source"] if a.get("matches") else None} for a in page]
+    payload = {"answers_file": "_index/answers.json", "total": len(answers), "offset": offset,
+               "summary": rows, "truncated": offset + len(rows) < len(answers)}
+    def serialize():
+        if payload["truncated"] and payload["summary"]:
+            payload["next_offset"] = offset + len(payload["summary"])
+        else:
+            payload.pop("next_offset", None)
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    text = serialize()
+    while args.max_chars > 0 and len(text) > args.max_chars and payload["summary"]:
+        payload["summary"].pop()
+        payload["truncated"] = True
+        text = serialize()
+    return text if args.max_chars <= 0 or len(text) <= args.max_chars else bounded_json(payload, args.max_chars)
 
 
 STOP = set("""the and for are can was how which who what where when show list locate find about
@@ -217,6 +326,10 @@ def main():
     parser.add_argument("--query")
     parser.add_argument("--kind", choices=tuple(AUDIT_PATTERNS) + ("search",))
     parser.add_argument("--filter", action="append", default=[], metavar="KEY=VALUE")
+    parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--max-chars", type=int, default=3500, help="stdout JSON budget, 0 disables the cap")
+    parser.add_argument("--offset", type=int, default=0)
+    parser.add_argument("--limit", type=int, default=None)
     args = parser.parse_args()
     if not args.case and not args.questions and not args.query and not args.filter and args.kind not in AUDIT_PATTERNS:
         parser.error("pass --case, --questions, --query, an audit --kind or --filter")
@@ -226,16 +339,28 @@ def main():
         if not sep or not term:
             parser.error("--filter requires KEY=VALUE")
         filters[key] = term
-    questions = collect_questions(read_json(args.case) if args.case else {},
-                                  read_json(args.questions) if args.questions else None)
+    try:
+        additional = validate_additional_questions(read_json(args.questions)) if args.questions else None
+        questions = collect_questions(read_json(args.case) if args.case else {}, additional)
+    except (OSError, ValueError) as exc:
+        print(bounded_json({"error": str(exc), "expected_questions_schema": QUESTION_SCHEMA_HINT}, args.max_chars))
+        return 2
     if args.query or filters or args.kind:
         questions.append({"question": args.query or "Index lookup", "kind": args.kind, "filters": filters})
-    answers = answer_questions(args.output, questions)
+    try:
+        answers = answer_questions(args.output, questions)
+    except (OSError, ValueError, KeyError) as exc:
+        print(bounded_json({"error": f"catalog unavailable: {type(exc).__name__}: {exc}",
+                            "hint": "先运行 apply_library.py 生成 _index/catalog.json"}, args.max_chars))
+        return 2
     if args.case or args.questions:
         write_json(args.output / "_index/answers.json", answers)
-    from lib_common import json_text
-    print(json_text(answers), end="")
+    if args.summary:
+        print(answers_summary(answers, args))
+    else:
+        print(shrink_answers(answers, args.max_chars))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

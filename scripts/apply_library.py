@@ -196,6 +196,8 @@ def rollback_main():
     parser = argparse.ArgumentParser(description="Verify or reverse library operations using the adjacent journal.")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--verify", action="store_true", help="verify hashes without applying rollback")
+    parser.add_argument("--max-chars", type=int, default=3500, help="stdout JSON budget, 0 disables the cap")
+    parser.add_argument("--summary", action="store_true", help="show at most the first 10 issues")
     args = parser.parse_args()
     output = Path(__file__).resolve().parent
     dry_run = args.dry_run or args.verify
@@ -204,11 +206,45 @@ def rollback_main():
             result = rollback(output, dry_run)
             if not dry_run:
                 save(safe(output, "_index/rollback_receipt.json"), result)
-        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+        if args.summary:
+            result = _cap_rollback_summary(result)
+        print(_cap_rollback_json(result, args.max_chars))
         return 1 if result["issues"] else 0
     except (OSError, ValueError, KeyError) as exc:
-        print(json.dumps({"status": "blocked", "error": str(exc)}, ensure_ascii=False))
+        print(_cap_rollback_json({"status": "blocked", "error": str(exc)}, args.max_chars))
         return 1
+
+
+def _cap_rollback_summary(result):
+    issues = result.get("issues", [])
+    if len(issues) <= 10:
+        return result
+    capped = dict(result)
+    capped["issues"] = issues[:10]
+    capped["issues_truncated"] = len(issues) - 10
+    capped["total_issues"] = len(issues)
+    return capped
+
+
+def _cap_rollback_json(result, max_chars):
+    """Bound rollback stdout to valid JSON without ever slicing serialized text."""
+    text = json.dumps(result, ensure_ascii=False, sort_keys=True)
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    capped = dict(result)
+    issues = list(capped.get("issues", []))
+    total = len(issues)
+    while issues:
+        issues.pop()
+        capped["issues"] = issues
+        capped["issues_truncated"] = total - len(issues)
+        capped["total_issues"] = total
+        text = json.dumps(capped, ensure_ascii=False, sort_keys=True)
+        if len(text) <= max_chars:
+            return text
+    if "error" in capped:
+        capped["error"] = str(capped["error"])[:max(0, max_chars - 120)]
+    return json.dumps(capped, ensure_ascii=False, sort_keys=True)
 
 
 # END STANDALONE ROLLBACK DEFINITIONS
@@ -323,6 +359,8 @@ def main():
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--mode", choices=("copy", "move"), default="copy")
+    parser.add_argument("--max-chars", type=int, default=3500, help="stdout JSON budget, 0 disables the cap")
+    parser.add_argument("--summary", action="store_true")
     args = parser.parse_args()
     output = args.output.resolve()
     plan = read_json(args.work / "plan.json")
@@ -365,7 +403,32 @@ def main():
             verification["concurrent_change"] = True
             return 2
         export_indexes(output, plan, second, args.mode, verification)
-    print(json.dumps({"operations": len(second), "verification": verification}, ensure_ascii=False))
+    payload = {"operations": len(second), "verification": verification}
+    if args.summary:
+        payload["verification"] = {"idempotency_passed": verification["idempotency_passed"],
+                                   "rollback_exit_code": verification["rollback_exit_code"],
+                                   "rollback_status": verification["rollback_dry_run"].get("status"),
+                                   "full_verification": "_index/verification.json"}
+    text = json.dumps(payload, ensure_ascii=False)
+    if args.max_chars > 0 and len(text) > args.max_chars:
+        dry = dict(verification["rollback_dry_run"])
+        issues = list(dry.get("issues", []))
+        total = len(issues)
+        while issues and len(text) > args.max_chars:
+            issues.pop()
+            dry["issues"] = issues
+            dry["issues_truncated"] = total - len(issues)
+            dry["total_issues"] = total
+            payload["verification"] = {**verification, "rollback_dry_run": dry}
+            payload["full_verification"] = "_index/verification.json"
+            text = json.dumps(payload, ensure_ascii=False)
+        if len(text) > args.max_chars:
+            payload["verification"] = {"idempotency_passed": verification["idempotency_passed"],
+                                       "rollback_exit_code": verification["rollback_exit_code"],
+                                       "full_verification": "_index/verification.json"}
+            payload["full_verification"] = "_index/verification.json"
+            text = json.dumps(payload, ensure_ascii=False)
+    print(text)
     return 0 if invariant and completed.returncode == 0 and all(op["status"] != "failed" for op in second) else 2
 
 

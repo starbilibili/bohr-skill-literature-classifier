@@ -22,6 +22,100 @@ TEXT_LIMIT = 4 * 1024 * 1024
 PDF_LIMIT = 32 * 1024 * 1024
 DOI = re.compile(r"10\.\d{4,9}/[^\s<>\[\]\"{}]+", re.I)
 ARXIV = re.compile(r"(?:\d{4}\.\d{4,5}|[a-z][\w.-]*/\d{7})(?:v\d+)?", re.I)
+PLACEHOLDER_RE = re.compile(
+    r"^\s*(?i:todo|tbd|placeholder|pending|example|n/?a|none|待填|待补充|待完善|占位符|样例|示例)\s*$"
+    r"|\b(?:TODO|TBD|(?i:placeholder))\b|待填|这里填写|实际提取文本中的|请填写|请替换")
+MATERIALS_KEYS = ("materials_root", "materials_dir", "input_dir", "library_root", "library_dir",
+                  "corpus_dir", "source_dir", "data_dir")
+
+
+def has_placeholder(value):
+    if isinstance(value, str):
+        return bool(value.strip()) and bool(PLACEHOLDER_RE.search(value))
+    if isinstance(value, dict):
+        return any(has_placeholder(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(has_placeholder(item) for item in value)
+    return False
+
+
+def make_writable(path, executable=False):
+    os.chmod(path, 0o755 if executable else 0o644)
+
+
+def _clip_json(value, limit):
+    if isinstance(value, str):
+        return value[:limit]
+    if isinstance(value, dict):
+        return {key: _clip_json(item, limit) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clip_json(item, limit) for item in value[:max(1, limit // 40)]]
+    return value
+
+
+def bounded_json(obj, max_chars=3500):
+    """Serialize to valid JSON within max_chars by clipping payloads, never slicing text."""
+    def compact(value):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    text = compact(obj)
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    for limit in (1600, 1000, 600, 350, 200, 120, 80, 40, 20):
+        clipped = _clip_json(obj, limit)
+        if isinstance(clipped, dict):
+            clipped["_truncated"] = True
+        text = compact(clipped)
+        if len(text) <= max_chars:
+            return text
+    keys = sorted(obj)[:8] if isinstance(obj, dict) else []
+    envelope = compact({"_truncated": True, "keys": keys})
+    return envelope if len(envelope) <= max_chars else '{"_truncated":true}'
+
+
+def resolve_materials_root(case_path=None, input_base=Path("/input")):
+    """Deterministically derive the materials directory and harness control exclusions."""
+    input_base = Path(input_base).resolve()
+    case_path = Path(case_path).resolve() if case_path else None
+    case, case_error = None, None
+    if case_path is not None:
+        try:
+            case = read_json(case_path)
+            if not isinstance(case, dict):
+                case, case_error = None, "case.json is not a JSON object"
+        except (OSError, ValueError) as exc:
+            case_error = f"{type(exc).__name__}: {exc}"
+    resolved = None
+    if case:
+        for key in MATERIALS_KEYS:
+            value = case.get(key)
+            if not isinstance(value, str) or not value.strip():
+                continue
+            candidate = Path(value)
+            options = [candidate] if candidate.is_absolute() else [
+                (case_path.parent / candidate) if case_path else None, input_base / candidate]
+            resolved = next((option.resolve() for option in options
+                             if option is not None and option.is_dir()), None)
+            if resolved:
+                break
+    if resolved is None:
+        resolved = (input_base / "materials") if (input_base / "materials").is_dir() else input_base
+    named_materials = set()
+    if case:
+        for key in ("materials", "input_files", "files", "source_files"):
+            value = case.get(key)
+            if isinstance(value, list):
+                named_materials.update(item for item in value if isinstance(item, str))
+    auto_excludes = []
+    if case_path and case_path.parent == resolved and case_path.name not in named_materials:
+        auto_excludes.append(case_path.name)
+    if resolved == input_base and (resolved / "task.md").is_file() and "task.md" not in named_materials:
+        auto_excludes.append("task.md")
+    return {"materials_root": resolved, "auto_excludes": sorted(set(auto_excludes)),
+            "case": case, "case_error": case_error, "input_base": input_base}
+
+
+def write_partial_diagnostics(work, payload):
+    write_json(Path(work) / "partial_diagnostics.json", payload)
 
 
 def read_json(path):
@@ -42,6 +136,7 @@ def write_text(path, value):
             temp.flush()
             os.fsync(temp.fileno())
             temp.close()
+            make_writable(staged)
             os.replace(staged, path)
         finally:
             staged.unlink(missing_ok=True)
@@ -335,6 +430,7 @@ def front_matter(text):
 
 
 def inspect_pdf(path, size, optional_tool=True):
+    use_optional = optional_tool and os.environ.get("LITERATURE_STDLIB_ONLY") != "1"
     meta, evidence = blank_metadata(), {}
     with path.open("rb") as stream:
         head = stream.read(min(size, PDF_LIMIT))
@@ -398,7 +494,7 @@ def inspect_pdf(path, size, optional_tool=True):
             break
     text = "\n".join(filter(None, extracted))[:24000]
     first = "\n".join(first_text.get(ref, "") for ref in first_refs) if first_refs or seen else next(filter(None, extracted), "")
-    if optional_tool and (len(text) < 80 or not first.strip() or garbled(text) or garbled(first)):
+    if use_optional and (len(text) < 80 or not first.strip() or garbled(text) or garbled(first)):
         for tool, candidate in enhanced_pages(path):
             candidate = candidate[:24000].strip(" \n\r\t")
             if candidate.strip() and not garbled(candidate) and (garbled(text) or garbled(first) or not first.strip() or len(candidate.strip()) >= len(text)):

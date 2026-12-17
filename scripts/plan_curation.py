@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Plan evidence-linked curation without mutating any source material."""
 import argparse
+import collections
 import itertools
 import re
 from collections import defaultdict
 from pathlib import Path
 
-from lib_common import (KEY_FIELDS, arxiv_family, canonical, clean_component, field_value,
-                        identity, front_matter, label_map, portable, read_json, write_json)
+from lib_common import (KEY_FIELDS, arxiv_family, bounded_json, canonical, clean_component, field_value,
+                        has_placeholder, identity, front_matter, label_map, portable, read_json, write_json)
 
 ROLE_RULES = (
     ("supplementary_material", "supplementary_material", r"supplement(?:ary|al)?(?: materials?| information| data)?|supporting information|补充材料|补充数据"),
@@ -235,12 +236,37 @@ def category(entry, notes):
     return "unclassified", "unknown", None
 
 
+def annotation_rows(review):
+    """Accept a raw review list or a classifications container, skipping untouched skeleton rows."""
+    if isinstance(review, dict):
+        rows = review.get("entries", [])
+        if not isinstance(rows, list):
+            raise ValueError("classifications container requires an entries list")
+        return [row for row in rows if isinstance(row, dict)
+                and any(row.get(key) for key in ("excerpt", "category", "version", "metadata", "aliases"))]
+    return list(review)
+
+
+def reject_placeholders(annotation):
+    for field in ("excerpt", "category", "version"):
+        value = annotation.get(field)
+        if isinstance(value, str) and value.strip() and has_placeholder(value):
+            raise ValueError(f"placeholder text rejected in {field}")
+    for value in annotation.get("aliases") or []:
+        if isinstance(value, str) and value.strip() and has_placeholder(value):
+            raise ValueError("placeholder text rejected in aliases")
+    for key, value in (annotation.get("metadata") or {}).items():
+        if has_placeholder(value):
+            raise ValueError(f"placeholder text rejected in metadata.{key}")
+
+
 def review_entries(entries, review):
     """Bind runtime agent judgments to verbatim excerpts from the inventoried corpus."""
     categories = label_map()["category_directories"]
     valid_roles = {version: name for name, version, _ in ROLE_RULES if version != "unknown"}
     roles = {}
-    for annotation in review:
+    for annotation in annotation_rows(review):
+        reject_placeholders(annotation)
         target = unique_path(annotation.get("target") or "", entries)
         source = unique_path(annotation.get("source") or "", entries)
         if not target or not source:
@@ -528,6 +554,11 @@ def main():
     parser.add_argument("--project")
     parser.add_argument("--taxonomy", type=Path)
     parser.add_argument("--review", type=Path, help="verified excerpt annotations from this inventory")
+    parser.add_argument("--classifications", type=Path,
+                        help="skeleton-derived classifications container with an entries list")
+    parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--max-chars", type=int, default=3500, help="stdout JSON budget, 0 disables the cap")
     args = parser.parse_args()
     snapshot = read_json(args.work / "inventory.json")
     output, source = args.output.resolve(), Path(snapshot["input_root"])
@@ -545,11 +576,30 @@ def main():
     if args.project:
         rules["project"] = args.project
     try:
-        plan = make_plan(snapshot, output, rules, read_json(args.review) if args.review else ())
+        annotations = []
+        if args.classifications:
+            annotations.extend(annotation_rows(read_json(args.classifications)))
+        if args.review:
+            annotations.extend(annotation_rows(read_json(args.review)))
+        plan = make_plan(snapshot, output, rules, annotations)
     except ValueError as exc:
-        parser.error(str(exc))
+        print(bounded_json({"error": str(exc), "plan_file": None,
+                            "hint": "excerpt 必须逐字来自 source 提取文本；占位符与未核实覆写被拒绝"}, args.max_chars))
+        return 2
     write_json(target, plan)
+    if args.summary or args.json:
+        rows = plan["entries"]
+        print(bounded_json({
+            "entries_total": len(rows),
+            "disposition_counts": dict(sorted(collections.Counter(r["disposition"] for r in rows).items())),
+            "category_counts": dict(sorted(collections.Counter(r["category"] for r in rows).items())),
+            "duplicates_count": sum(bool(r["duplicate_of"]) for r in rows),
+            "lineage_edges_count": len(plan["lineage"]),
+            "identity_conflicts_count": len(plan["identity_conflicts"]),
+            "name_collisions_count": sum(bool(r["name_conflicts"]) for r in rows),
+            "plan_file": "plan.json"}, args.max_chars))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

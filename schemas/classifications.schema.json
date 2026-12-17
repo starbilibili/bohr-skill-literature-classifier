@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "classifications.schema.json",
+  "title": "Classifications override container (--classifications / --review)",
+  "description": "Copy classifications_skeleton.json to classifications.json and fill only the rows you verified. Rows whose excerpt/category/version/metadata/aliases are all empty are skipped untouched. Any non-empty override requires an excerpt that appears verbatim in the source extracted text; TODO/TBD/placeholder/待填 placeholders are rejected with exit 2. A plain JSON array of the same item shape is accepted via --review.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "_guide": {"type": "object"},
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["target", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "target": {"type": "string", "minLength": 1},
+          "source": {"type": "string", "minLength": 1},
+          "parse_status": {"type": "string"},
+          "editable": {"type": "boolean"},
+          "missing_fields": {"type": "array", "items": {"type": "string"}},
+          "excerpt": {"type": "string"},
+          "category": {
+            "enum": ["", "journal_article", "conference_paper", "preprint", "revision",
+                     "supplementary_material", "erratum", "thesis", "dataset",
+                     "reference_catalog", "administrative", "unclassified"]
+          },
+          "version": {
+            "enum": ["", "preprint", "conference", "revision", "version_of_record",
+                     "published_revision", "supplementary_material", "erratum"]
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {"type": "string"},
+              "authors": {"type": ["array", "string"], "items": {"type": "string"}},
+              "year": {"type": ["integer", "string", "null"]},
+              "venue": {"type": "string"},
+              "doi": {"type": "string"},
+              "arxiv": {"type": "string"}
+            }
+          },
+          "aliases": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

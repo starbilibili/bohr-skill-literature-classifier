@@ -2,6 +2,7 @@
 """Generate synthetic fixtures in /tmp and exercise the submitted CLI end to end."""
 from contextlib import nullcontext
 from types import SimpleNamespace
+import argparse
 import csv
 import errno
 from unittest.mock import patch
@@ -24,7 +25,9 @@ import apply_library
 import lib_common
 
 SCRIPTS = Path(__file__).resolve().parent
+PACKAGE = SCRIPTS.parent
 ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+CORE = {}
 
 
 def require(condition, message):
@@ -33,6 +36,11 @@ def require(condition, message):
 
 
 def run(script, *args, code=0):
+    args = list(map(str, args))
+    if ENV.get("LITERATURE_STDLIB_ONLY") == "1" and Path(script).name == "scan_inventory.py":
+        args = ["--stdlib-only" if arg == "--optional-tools" else arg for arg in args]
+        if "--stdlib-only" not in args:
+            args.append("--stdlib-only")
     proc = subprocess.run([sys.executable, str(script), *map(str, args)], env=ENV, capture_output=True,
                           encoding="utf-8", timeout=90)
     require(proc.returncode == code, f"{script.name}: expected exit {code}, got {proc.returncode}\n{proc.stdout}\n{proc.stderr}")
@@ -49,6 +57,23 @@ def save(path, value):
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def normalize_core(value):
+    if isinstance(value, dict):
+        return {key: normalize_core(item) for key, item in value.items()
+                if key not in ("inspection", "extractor", "rename_identity", "input_root", "output_root")}
+    if isinstance(value, list):
+        return [normalize_core(item) for item in value]
+    if isinstance(value, str):
+        return re.sub(r"/tmp/curator-check-[\w-]+", "<TMP>", value)
+    return value
+
+
+def record_core(tag, output, result):
+    CORE[tag + "_result"] = normalize_core(result)
+    CORE[tag + "_manifest"] = (output / "_index/manifest.csv").read_text(encoding="utf-8")
+    CORE[tag + "_bib"] = (output / "_index/library.bib").read_text(encoding="utf-8")
 
 
 def pdf_literal(text):
@@ -209,6 +234,7 @@ def scenario_a(root):
         require(len(answers[1]["lineage"]) >= 3, "lineage answer evidence")
         require({e["source"] for e in answers[2]["matches"]} == {"scan.pdf", "encrypted.pdf", "truncated.pdf", "blocked.txt"},
                 "quarantine answer coverage")
+        record_core("a", output, result)
         return {"input_entries": len(rows), "materialized": result["main_result"]["counts"]["applied"],
                 "exact_duplicates": 1, "exception_entries": 4, "answers_verified": len(answers),
                 "directed_links": len(review), "runtime_gates": 5}
@@ -227,7 +253,8 @@ def scenario_b(root):
     (materials / "gb18030.txt").write_bytes(f"标题：{long}\n关键词：图神经网络 GNN graph neural networks".encode("gb18030"))
     (materials / "mojibake.md").write_text("Title: Café Graph Mapping".encode().decode("latin-1"), encoding="utf-8")
     with zipfile.ZipFile(materials / "small.docx", "w") as docx:
-        docx.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        docx.writestr(zipfile.ZipInfo("word/document.xml", date_time=(2020, 1, 1, 0, 0, 0)),
+                      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
                       '<w:body><w:p><w:r><w:t>Title: XML Research Note</w:t></w:r></w:p></w:body></w:document>')
     (materials / "refs.ris").write_text("TY  - JOUR\nTI  - Shared Survey\nAU  - Wang, Rene\nPY  - 2025\n"
                                        "JO  - Shared Journal\nER  - \n", encoding="utf-8")
@@ -254,6 +281,7 @@ def scenario_b(root):
     for name, row in (("LEFT RESEARCH", r1), ("RIGHT RESEARCH", r2)):
         hits = json.loads(run(SCRIPTS / "query_library.py", "--output", output, "--filter", f"alias={name}"))
         require([e["id"] for e in hits[0]["matches"]] == [row["id"]], "CSV/JSON alias lookup")
+    record_core("b", output, result)
     return {"input_entries": len(rows), "overwrites": 0, "recorded_collisions": 1,
             "encoding_cases_verified": 2, "tag_synonyms_collapsed_to": 1}
 
@@ -358,6 +386,7 @@ def scenario_d(root):
                 "strict contract at root and in array")
         require(result["count"] == 5 and result["status"] == "partial" and isinstance(result["summary"], str),
                 "projection and typed summary")
+        record_core("d", out, result)
         for key in ("exceptions", "uncertainty"):
             require(any(e.get("status") == "directory_unreadable" for e in result[key]), "scan gap in " + key)
         require(all(v["passed"] for v in read(out / "_index/validation.json").values()), "partial with five gates")
@@ -463,7 +492,8 @@ def scenario_e(root):
                "fitz": SimpleNamespace(open=lambda _: nullcontext([page]))}
     completed = SimpleNamespace(stdout=b"Title: Poppler Reader")
     with patch.dict(sys.modules, readers), patch.object(shutil, "which", return_value="pdftotext"), \
-            patch.object(subprocess, "run", return_value=completed) as tool:
+            patch.object(subprocess, "run", return_value=completed) as tool, \
+            patch.dict(os.environ, {"LITERATURE_STDLIB_ONLY": "0"}):
         require([name for name, _ in lib_common.enhanced_pages(short)] == ["pdftotext", "pypdf", "fitz"],
                 "optional adapter interfaces")
         require(lib_common.parse_file(short, short.stat().st_size)["metadata"]["title"] == "Poppler Reader",
@@ -474,7 +504,8 @@ def scenario_e(root):
             require(lib_common.parse_file(short, short.stat().st_size)["inspection"]["extractor"] == "pdftotext",
                     "automatic enhancement when garbled")
     with patch.object(lib_common, "enhanced_pages", return_value=[
-            ("fitz", "First page doi:10.5555/test\n参考文献\narXiv:2201.01234\fdoi:10.5555/other")]):
+            ("fitz", "First page doi:10.5555/test\n参考文献\narXiv:2201.01234\fdoi:10.5555/other")]), \
+            patch.dict(os.environ, {"LITERATURE_STDLIB_ONLY": "0"}):
         meta = lib_common.parse_file(short, short.stat().st_size)["metadata"]
         require(meta["doi"] == "10.5555/test" and meta["arxiv"] is None, "Chinese reference cutoff")
     import plan_curation
@@ -526,14 +557,272 @@ def scenario_f(root):
     return {"fallback_errors": 3, "verified_move_round_trips": 3}
 
 
+def compliance():
+    """Static package and documentation red lines, mirroring the private benchmark."""
+    secret_patterns = [
+        r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----",
+        r"\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{25,}|AKIA[A-Z0-9]{16})\b",
+        r"(?im)^\s*(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*['\"][^'\"]{8,}['\"]",
+        r"(?i)https?://[^/\s:@]+:[^/\s@]+@",
+    ]
+    host_path = re.compile(r"(?:/" + "Users/" + r"|/" + "home/" + r"|[A-Za-z]:\\\\)")
+    files, total, maximum = [], 0, 0
+    for file in sorted(PACKAGE.rglob("*")):
+        relative = file.relative_to(PACKAGE).as_posix()
+        require(not file.is_symlink(), f"symlink: {relative}")
+        require("__pycache__" not in file.parts and file.suffix != ".pyc", f"cache artifact: {relative}")
+        if file.is_dir():
+            continue
+        require(file.is_file(), f"non-regular package entry: {relative}")
+        raw = file.read_bytes()
+        text = raw.decode("utf-8", "strict")
+        require(0 < len(raw) <= 500_000 and b"\x00" not in raw, f"size or null bytes: {relative}")
+        require(not any((ord(c) < 32 and c not in "\r\n\t") for c in text), f"binary controls: {relative}")
+        require(not any(re.search(pattern, text) for pattern in secret_patterns), f"potential credential: {relative}")
+        require(not host_path.search(text), f"host path literal: {relative}")
+        if file.suffix in (".json", ".yaml", ".yml"):
+            json.loads(text)
+        if relative.startswith("examples/"):
+            require("ILLUSTRATIVE_EXAMPLE_ONLY" in text, f"example label: {relative}")
+        if relative == "SKILL.md":
+            front = re.match(r'\A---\nname: literature-auto-curator\ndescription: "([^"\r\n]+)"\n---\n', text)
+            require(front and ": " not in front[1], "two-key frontmatter without colon-space")
+            require(175 <= len(text.splitlines()) <= 215, "SKILL.md line budget")
+            require(not re.search(r"(?m)^\s*cd\s", text) and "set -e" not in text, "no cd or set -e")
+            require(not re.search(r"(?m)^\s*cat\b", text) and "`cat " not in text, "no bare cat")
+            require("16384" not in text, "no oversized read budget")
+            for block in re.findall(r"```sh\n(.*?)```", text, re.S):
+                require(block.startswith("export PYTHONDONTWRITEBYTECODE=1\n"), "block bootstrap header")
+                require('SKILL_ROOT="${SKILL_DIR:-/skills/weekly-skill}"' in block
+                        and '[ -d "$SKILL_ROOT/scripts" ]' in block, "block SKILL_ROOT hard check")
+                if "$MATERIALS" in block:
+                    require(re.search(r'MATERIALS="\$\{MATERIALS_DIR:-\$\(', block), "block derives MATERIALS")
+        if relative == "SUBMISSION.md":
+            lines = text.splitlines()
+            require(55 <= len(lines) <= 68, "SUBMISSION.md line budget")
+            require(re.findall(r"^#{1,6}\s+(.+)$", text, re.M) == ["好任务", "好作品", "好效果"], "exact three sections")
+            effect = text.split("## 好效果", 1)[1].lstrip("\n").splitlines()[0]
+            require(effect == "**声明：以下全部为本地合成材料与离线自检脚本验证结果，无官方测试集分数或白板对照，平台正式得分以官方 Harness 为准。**",
+                    "non-official-score declaration first")
+            require("local_tests/" not in text, "no private test references")
+        if relative == "GITHUB_URL.txt":
+            require(re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\n", text), "single-line repo URL")
+        files.append(relative)
+        total += len(raw)
+        maximum = max(maximum, len(raw))
+    require(len(files) <= 50 and total <= 2_000_000, "package limits")
+    return {"files": len(files), "total_bytes": total, "largest_bytes": maximum,
+            "utf8_files": len(files), "binaries": 0, "symlinks": 0, "secret_pattern_hits": 0}
+
+
+def scenario_g(root):
+    """Cover every v2 surgical fix: bootstrap, skeletons, placeholders, strict contracts, fallback, budgets."""
+    scan, plan = SCRIPTS / "scan_inventory.py", SCRIPTS / "plan_curation.py"
+    apply_cli, query = SCRIPTS / "apply_library.py", SCRIPTS / "query_library.py"
+    pack_cli = SCRIPTS / "validate_and_pack.py"
+    nested = root / "g1nested"
+    inp = nested / "input"
+    (inp / "materials").mkdir(parents=True)
+    (inp / "materials" / "note.md").write_text("# 田野记录\n\n观察笔记。\n", encoding="utf-8")
+    locked = inp / "materials" / "locked.txt"
+    locked.write_text("Title: Permission Fixture", encoding="utf-8")
+    locked.chmod(0)
+    (inp / "task.md").write_text("工作单：整理资料。\n", encoding="utf-8")
+    case = {"case_id": "synthetic-g", "materials_root": "materials",
+            "questions": [{"id": "G-Q1", "kind": "search", "question": "查找田野记录"}]}
+    case_path = inp / "case.json"
+    save(case_path, case)
+    work, out = nested / "work", nested / "output"
+    try:
+        resolved = run(scan, "--resolve-materials", "--case", case_path, "--input-base", inp).strip()
+        require(resolved == str((inp / "materials").resolve()), "G1 resolve nested materials")
+        boot = json.loads(run(scan, "--bootstrap", "--case", case_path, "--input-base", inp,
+                              "--work", work, "--output", out, "--summary", "--max-chars", "3500"))
+        require(boot["status"] == "ready", "G1 bootstrap ready")
+        for name in ("result.json", "final_reply_brief.md", "curation_report.md", "_index/validation.json"):
+            require((out / name).exists(), "G1 bootstrap artifact " + name)
+        require(read(work / "partial_diagnostics.json")["stage"] == "bootstrap", "G1 bootstrap diagnostics")
+        questions = read(work / "questions_skeleton.json")
+        require(questions[0]["id"] == "G-Q1" and questions[0]["question"] == "查找田野记录", "G1 questions transcribed")
+        skeleton = read(work / "classifications_skeleton.json")
+        require(skeleton["entries"] == [] and "_guide" in skeleton, "G1 empty classifications skeleton")
+        require(read(out / "result.json").get("status") == "partial", "G1 bootstrap partial result")
+        flat = root / "g1flat"
+        finp = flat / "input"
+        finp.mkdir(parents=True)
+        (finp / "a.txt").write_text("Title: Flat Paper\nYear: 2024", encoding="utf-8")
+        (finp / "task.md").write_text("工作单\n", encoding="utf-8")
+        fcase_path = finp / "case.json"
+        save(fcase_path, {"case_id": "synthetic-g-flat"})
+        fwork = flat / "work"
+        resolved = run(scan, "--resolve-materials", "--case", fcase_path, "--input-base", finp).strip()
+        require(resolved == str(finp.resolve()), "G1 resolve flat input")
+        run(scan, "--bootstrap", "--case", fcase_path, "--input-base", finp, "--work", fwork,
+            "--output", flat / "output", "--summary")
+        require(read(fwork / "scope.json")["auto_excludes"] == ["case.json", "task.md"], "G1 flat auto excludes")
+        run(scan, "--input", resolved, "--case", fcase_path, "--input-base", finp, "--work", fwork,
+            "--stdlib-only", "--summary")
+        inventory = read(fwork / "inventory.json")
+        require(inventory["excluded_controls"] == ["case.json", "task.md"]
+                and [e["source"] for e in inventory["entries"]] == ["a.txt"], "G1 controls excluded")
+        run(scan, "--input", inp / "materials", "--case", case_path, "--input-base", inp,
+            "--work", work, "--output", out, "--emit-skeleton", "--stdlib-only", "--summary")
+        skeleton = read(work / "classifications_skeleton.json")
+        require(len(skeleton["entries"]) == 2 and all(row["excerpt"] == "" and row["category"] == ""
+                                                     for row in skeleton["entries"]), "G2 blank skeleton rows")
+        shutil.copyfile(work / "classifications_skeleton.json", work / "classifications.json")
+        run(plan, "--work", work, "--output", out, "--classifications", work / "classifications.json", "--summary")
+        rejections = 0
+        for bad in ("TODO", "TBD", "待填", "这段文字不在原文中"):
+            rows = json.loads(json.dumps(skeleton))
+            rows["entries"][0]["excerpt"] = bad
+            rows["entries"][0]["category"] = "dataset"
+            save(work / "bad_classifications.json", rows)
+            run(plan, "--work", work, "--output", out, "--classifications", work / "bad_classifications.json", code=2)
+            rejections += 1
+        for bad in ("", "TODO"):
+            save(work / "bad_questions.json", [{"id": "x", "question": bad}])
+            run(query, "--output", out, "--questions", work / "bad_questions.json", code=2)
+            rejections += 1
+        run(apply_cli, "--work", work, "--output", out, "--mode", "copy", "--max-chars", "3500")
+        contract = {"additionalProperties": False,
+                    "$defs": {"stats": {"type": "object", "additionalProperties": False,
+                                        "properties": {"indexed": {"type": "integer", "minimum": 0},
+                                                       "note": {"type": "string", "nullable": True, "minLength": None}}},
+                              "label": {"type": "string", "minLength": 1}},
+                    "properties": {"summary": {"allOf": [{"$ref": "#/$defs/label"}]},
+                                   "stats": {"$ref": "#/$defs/stats"},
+                                   "status": {"type": "string", "enum": ["ok", "incomplete"]}},
+                    "required": ["summary", "stats", "status"]}
+        case["output_contract"] = contract
+        save(case_path, case)
+        run(pack_cli, "--case", case_path, "--work", work, "--output", out,
+            "--projection", json.dumps({"stats.indexed": "main_result.counts.indexed"}),
+            "--summary", "--max-chars", "3500")
+        result = read(out / "result.json")
+        require(set(result) == {"summary", "stats", "status"}, "G3 strict projected keys")
+        require(result["status"] == "incomplete" and result["stats"]["indexed"] == 2
+                and result["stats"]["note"] is None, "G3 alias, ref, allOf and nullable")
+        case["output_contract"] = {"additionalProperties": False, "properties": {"summary": "string"}}
+        save(case_path, case)
+        run(pack_cli, "--case", case_path, "--work", work, "--output", out)
+        result = read(out / "result.json")
+        require(set(result) == {"summary"} and "status" not in result and "case_id" not in result,
+                "G3 no undeclared status or case_id")
+        g4 = root / "g4"
+        (g4 / "materials").mkdir(parents=True)
+        (g4 / "materials" / "x.txt").write_text("Title: Gap Case", encoding="utf-8")
+        save(g4 / "case.json", {"case_id": "synthetic-g4"})
+        run(scan, "--input", g4 / "materials", "--work", g4 / "work", "--stdlib-only")
+        sentinel = g4 / "output" / "library" / "keep.txt"
+        sentinel.parent.mkdir(parents=True)
+        sentinel.write_text("materialized evidence", encoding="utf-8")
+        run(pack_cli, "--case", g4 / "case.json", "--work", g4 / "work", "--output", g4 / "output", code=2)
+        for name in ("result.json", "_index/validation.json", "curation_report.md", "final_reply_brief.md"):
+            require((g4 / "output" / name).exists(), "G4 fallback artifact " + name)
+        require(sentinel.exists(), "G4 materialized library preserved")
+        diagnostics = read(g4 / "work" / "partial_diagnostics.json")
+        require(diagnostics["stage"] == "partial_fallback" and diagnostics["internal_status"] == "partial",
+                "G4 fallback diagnostics")
+        g5 = root / "g5"
+        materials = g5 / "materials"
+        materials.mkdir(parents=True)
+        for number in range(60):
+            (materials / f"paper-{number:03d}.txt").write_text(
+                f"Title: Survey Number {number}\nAuthors: Ada Chen\nYear: 2024\nKeywords: GNN\n", encoding="utf-8")
+        shutil.copyfile(materials / "paper-000.txt", materials / "dup.txt")
+        private = materials / "private"
+        private.mkdir()
+        private.chmod(0)
+        g5case = {"case_id": "synthetic-g5",
+                  "questions": [{"id": f"Q{n}", "question": f"Find Survey Number {n}"} for n in range(10)]
+                  + [{"id": "Qx", "question": "Find unlistedxyz"},
+                     {"id": "Qa", "kind": "quarantine", "question": "Audit quarantined files"},
+                     {"id": "Qd", "kind": "duplicates", "question": "show duplicates"}]}
+        g5case_path = g5 / "case.json"
+        save(g5case_path, g5case)
+        g5work, g5out = g5 / "work", g5 / "output"
+        try:
+            outputs = [run(scan, "--input", materials, "--case", g5case_path, "--work", g5work,
+                           "--stdlib-only", "--summary", "--max-chars", "3500"),
+                       run(plan, "--work", g5work, "--output", g5out, "--summary", "--max-chars", "3500"),
+                       run(apply_cli, "--work", g5work, "--output", g5out, "--mode", "copy", "--max-chars", "3500"),
+                       run(query, "--output", g5out, "--case", g5case_path, "--summary", "--max-chars", "3500"),
+                       run(query, "--output", g5out, "--case", g5case_path, "--max-chars", "3500"),
+                       run(pack_cli, "--case", g5case_path, "--work", g5work, "--output", g5out,
+                           "--summary", "--max-chars", "3500"),
+                       run(g5out / "rollback.py", "--dry-run", "--verify", "--max-chars", "3500")]
+            for stdout in outputs:
+                json.loads(stdout)
+                require(len(stdout) <= 3500, "G5 bounded stdout")
+            require(len(read(g5out / "_index/answers.json")) == 13, "G5 full answers on disk")
+            brief = (g5out / "final_reply_brief.md").read_text(encoding="utf-8")
+            require(len(brief) <= 1100, "G6 brief budget")
+            for needle in ("分类", "精确重复", "有向版本/伴随边", "冲突", "回滚预检", "门禁",
+                           "result.json", "_index/manifest.csv"):
+                require(needle in brief, "G6 brief content " + needle)
+        finally:
+            private.chmod(0o700)
+        return {"g1_resolve_modes": 2, "g2_rejections": rejections, "g3_contract_modes": 2,
+                "g4_fallback_artifacts": 5, "g5_bounded_outputs": len(outputs), "g6_brief_chars": len(brief)}
+    finally:
+        locked.chmod(0o644)
+
+
+def github_check():
+    import urllib.request
+    report = {"passed": False}
+    url_file = PACKAGE / "GITHUB_URL.txt"
+    if not url_file.is_file():
+        report["error"] = "GITHUB_URL.txt missing"
+        return report
+    url = url_file.read_text(encoding="utf-8").splitlines()[0].strip()
+    report["repo_url"] = url
+    if not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", url):
+        report["error"] = "GITHUB_URL.txt first line is not a clean repository URL"
+        return report
+    owner, repo = url.rsplit("/", 2)[-2:]
+    raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/main/SKILL.md"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            report["repo_http_status"] = response.status
+        with urllib.request.urlopen(raw_url, timeout=30) as response:
+            report["skill_http_status"] = response.status
+            body = response.read().decode("utf-8", "replace")
+        report["passed"] = (report["repo_http_status"] == 200 and report["skill_http_status"] == 200
+                            and "name: literature-auto-curator" in body)
+    except OSError as exc:
+        report["error"] = f"{type(exc).__name__}: {exc}"
+    return report
+
+
 def main():
-    summary = {}
-    with tempfile.TemporaryDirectory(dir="/tmp", prefix="curator-check-") as temp:
-        for scenario in (scenario_a, scenario_b, scenario_c, scenario_d, scenario_e, scenario_f):
-            summary[scenario.__name__] = scenario(Path(temp) / scenario.__name__)
-            print("PASS", scenario.__name__, flush=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stdlib-only", action="store_true",
+                        help="disable optional PDF extractors everywhere; core_sha256 stays identical")
+    parser.add_argument("--strict-github", action="store_true",
+                        help="verify the public repository and raw main/SKILL.md both return HTTP 200")
+    parser.add_argument("--skip-scenarios", action="store_true", help="static compliance only")
+    args = parser.parse_args()
+    if args.strict_github:
+        report = github_check()
+        print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+        return 0 if report["passed"] else 2
+    if args.stdlib_only:
+        ENV["LITERATURE_STDLIB_ONLY"] = "1"
+        os.environ["LITERATURE_STDLIB_ONLY"] = "1"
+    summary = {"static_compliance": compliance()}
+    print("PASS static_compliance", flush=True)
+    if not args.skip_scenarios:
+        with tempfile.TemporaryDirectory(dir="/tmp", prefix="curator-check-") as temp:
+            for scenario in (scenario_a, scenario_b, scenario_c, scenario_d, scenario_e, scenario_f, scenario_g):
+                summary[scenario.__name__] = scenario(Path(temp) / scenario.__name__)
+                print("PASS", scenario.__name__, flush=True)
+        summary["core_sha256"] = hashlib.sha256(
+            json.dumps(CORE, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
     print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
