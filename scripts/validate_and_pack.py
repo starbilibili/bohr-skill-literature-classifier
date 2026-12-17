@@ -75,7 +75,9 @@ RESERVED = set("""type required required_fields fields properties optional_field
 additionalProperties examples $id $defs strict schema_version output_format format version result_file
 output_path required_files deliverables notes rules constraints filename path file_name output_file
 result_path output_dir artifacts_path instructions example schema json_schema metadata_description
-paths files_required root directory encoding file_format $ref definitions items enum default const""".split())
+paths files_required root directory encoding file_format $ref definitions items enum default const
+nullable minLength maxLength pattern minItems maxItems allOf anyOf oneOf minimum maximum
+multipleOf exclusiveMinimum exclusiveMaximum""".split())
 
 
 def expand_schema(node, root, active):
@@ -348,7 +350,7 @@ def validate(output, snapshot, catalog, operations, verification):
     rollback_status = {"status": "blocked"}
     try:
         script = secure_path(output, "rollback.py")
-        proc = subprocess.run([sys.executable, str(script), "--dry-run", "--verify"], capture_output=True, timeout=60)
+        proc = subprocess.run([sys.executable, str(script), "--dry-run", "--verify", "--max-chars", "0"], capture_output=True, timeout=60)
         rollback_status = json.loads(proc.stdout)
         if (proc.returncode or rollback_status.get("status") != "verified" or
                 rollback_status.get("checked_operations") != len(destinations)):

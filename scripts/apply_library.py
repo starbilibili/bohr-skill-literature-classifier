@@ -389,7 +389,7 @@ def main():
         journal_hash = digest(path)
         second = run_pass(plan, output, journal, path)
         invariant = first == second and digest(path) == journal_hash
-    completed = subprocess.run([sys.executable, str(output / "rollback.py"), "--dry-run", "--verify"],
+    completed = subprocess.run([sys.executable, str(output / "rollback.py"), "--dry-run", "--verify", "--max-chars", "0"],
                                capture_output=True, text=True, encoding="utf-8", check=False)
     try:
         rollback_result = json.loads(completed.stdout)

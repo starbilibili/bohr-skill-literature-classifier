@@ -210,12 +210,18 @@ def run_read_mode(args):
         if args.offset > 0:
             excerpt = row.get("text_excerpt", "")
             budget = args.max_chars if args.max_chars and args.max_chars > 0 else len(excerpt)
-            take = max(1, budget - 220)
-            chunk = excerpt[args.offset:args.offset + take]
+            hi = min(len(excerpt) - args.offset, max(1, budget - 160))
             out = {"id": row["id"], "source": row["source"], "offset": args.offset,
-                   "total_excerpt_chars": len(excerpt), "text_excerpt_slice": chunk}
-            if args.offset + len(chunk) < len(excerpt):
-                out["next_offset"] = args.offset + len(chunk)
+                   "total_excerpt_chars": len(excerpt), "text_excerpt_slice": excerpt[args.offset:args.offset + hi]}
+            if args.offset + hi < len(excerpt):
+                out["next_offset"] = args.offset + hi
+            while budget > 0 and hi > 1 and len(bounded_json(out, 0)) > budget:
+                hi = max(1, (hi * 3) // 4)
+                out["text_excerpt_slice"] = excerpt[args.offset:args.offset + hi]
+                if args.offset + hi < len(excerpt):
+                    out["next_offset"] = args.offset + hi
+                else:
+                    out.pop("next_offset", None)
             print(bounded_json(out, args.max_chars))
             return 0
         print(bounded_json(row, args.max_chars))

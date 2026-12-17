@@ -271,7 +271,7 @@ def review_entries(entries, review):
         source = unique_path(annotation.get("source") or "", entries)
         if not target or not source:
             raise ValueError("missing or ambiguous review target/source, supply unique relative paths")
-        excerpt = annotation.get("excerpt", "").strip()
+        excerpt = (annotation.get("excerpt") or "").strip()
         normalize = lambda value: " ".join(canonical(value).split())
         needle = normalize(excerpt)
         haystack = normalize(source["text_excerpt"])
@@ -280,7 +280,7 @@ def review_entries(entries, review):
             raise ValueError(f"review requires verified extracted text: {annotation['target']}")
         evidence = {"source": source["source"], "locator": f"normalized extract character {position}",
                     "excerpt": excerpt, "method": "agent_review"}
-        for key, raw in annotation.get("metadata", {}).items():
+        for key, raw in (annotation.get("metadata") or {}).items():
             if key not in target["metadata"]:
                 raise ValueError(f"unknown metadata field: {key}")
             value = field_value(key, raw)
@@ -292,13 +292,14 @@ def review_entries(entries, review):
             elif target["metadata"][key] is None:
                 target["metadata"][key] = value
                 target["field_evidence"][key] = evidence
-        if "category" in annotation:
-            if annotation["category"] not in categories:
+        cat = annotation.get("category")
+        if cat not in (None, ""):
+            if cat not in categories:
                 raise ValueError("unknown review category")
-            target["review_category"] = {"value": annotation["category"], **evidence}
-        if "aliases" in annotation:
+            target["review_category"] = {"value": cat, **evidence}
+        if "aliases" in annotation and annotation["aliases"] not in (None, []):
             values = annotation["aliases"]
-            if not isinstance(values, list) or not values or not all(
+            if not isinstance(values, list) or not all(
                     isinstance(v, str) and v.strip() and normalize(v) in needle for v in values):
                 raise ValueError("review aliases require matching excerpt")
             target["review_aliases"] = [{"value": v.strip(), **evidence} for v in values]

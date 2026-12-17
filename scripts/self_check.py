@@ -672,6 +672,24 @@ def scenario_g(root):
                                                      for row in skeleton["entries"]), "G2 blank skeleton rows")
         shutil.copyfile(work / "classifications_skeleton.json", work / "classifications.json")
         run(plan, "--work", work, "--output", out, "--classifications", work / "classifications.json", "--summary")
+        partial_meta = json.loads(json.dumps(skeleton))
+        n_row = next(r for r in partial_meta["entries"] if r["source"].endswith("note.md"))
+        n_row["excerpt"] = "观察笔记"
+        n_row["metadata"] = {"venue": "观察笔记"}
+        save(work / "partial_meta.json", partial_meta)
+        run(plan, "--work", work, "--output", out, "--classifications", work / "partial_meta.json", "--summary")
+        require(any(r["metadata"]["venue"] == "观察笔记" for r in read(work / "plan.json")["entries"]
+                    if r["source"].endswith("note.md")), "G2 partial metadata applied")
+        partial_cat = json.loads(json.dumps(skeleton))
+        n_row2 = next(r for r in partial_cat["entries"] if r["source"].endswith("note.md"))
+        n_row2["excerpt"] = "田野记录"
+        n_row2["category"] = "dataset"
+        save(work / "partial_cat.json", partial_cat)
+        run(plan, "--work", work, "--output", out, "--classifications", work / "partial_cat.json", "--summary")
+        require(any(r["review_category"]["value"] == "dataset" for r in read(work / "plan.json")["entries"]
+                    if r["source"].endswith("note.md")), "G2 partial review category applied")
+        require(not lib_common.has_placeholder("El estudio analiza todo el experimento y sus datos"),
+                "G2 Spanish lowercase todo must not false-positive")
         rejections = 0
         for bad in ("TODO", "TBD", "待填", "这段文字不在原文中"):
             rows = json.loads(json.dumps(skeleton))

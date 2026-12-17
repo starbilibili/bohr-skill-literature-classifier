@@ -29,10 +29,9 @@ INPUT_DIR="${INPUT_DIR:-/input}"; CASE="${CASE_FILE:-$INPUT_DIR/case.json}"
 WORK="${WORK_DIR:-/app/work}"; OUT="${OUTPUT_DIR:-/app/output}"
 mkdir -p "$WORK" "$OUT"
 MATERIALS="${MATERIALS_DIR:-$(python3 -B "$SKILL_ROOT/scripts/scan_inventory.py" --resolve-materials --case "$CASE" --input-base "$INPUT_DIR")}"
-[ -d "$MATERIALS" ] || { echo "Invalid MATERIALS: $MATERIALS" >&2; exit 2; }
-ls -la "$INPUT_DIR"; head -c 3500 "$CASE"; head -c 3500 "$INPUT_DIR/task.md" 2>/dev/null || true
 python3 -B "$SKILL_ROOT/scripts/scan_inventory.py" --bootstrap --case "$CASE" --input "$MATERIALS" --work "$WORK" --output "$OUT" --summary --max-chars 3500
 ```
+如需另轮检视工单正文，在相同自举后单独运行 `ls "$INPUT_DIR" | head -n 40` 或 `head -c 3500 "$CASE"` / `head -c 3500 "$INPUT_DIR/task.md"`，勿与 `--bootstrap` 同回合叠加超限。
 
 - `--bootstrap` 落盘 `$WORK/scope.json`、`$WORK/questions_skeleton.json`、
   `$WORK/classifications_skeleton.json`，并立即生成严格契约安全的启动保底
@@ -124,9 +123,9 @@ INPUT_DIR="${INPUT_DIR:-/input}"; CASE="${CASE_FILE:-$INPUT_DIR/case.json}"
 WORK="${WORK_DIR:-/app/work}"; OUT="${OUTPUT_DIR:-/app/output}"
 mkdir -p "$WORK" "$OUT"
 python3 -B "$SKILL_ROOT/scripts/apply_library.py" --work "$WORK" --output "$OUT" --mode copy --max-chars 3500 > "$WORK/apply.log"
-head -c 3500 "$WORK/apply.log"
+head -c 1500 "$WORK/apply.log"
 python3 -B "$OUT/rollback.py" --dry-run --verify --max-chars 3500 > "$WORK/rollback_verify.log"
-head -c 3500 "$WORK/rollback_verify.log"
+head -c 1500 "$WORK/rollback_verify.log"
 ```
 
 - 独占锁下事务化落盘，内置幂等双遍核验零漂移；硬链接受限时降级原子改名。仅对
@@ -167,8 +166,8 @@ INPUT_DIR="${INPUT_DIR:-/input}"; CASE="${CASE_FILE:-$INPUT_DIR/case.json}"
 WORK="${WORK_DIR:-/app/work}"; OUT="${OUTPUT_DIR:-/app/output}"
 mkdir -p "$WORK" "$OUT"
 python3 -B "$SKILL_ROOT/scripts/validate_and_pack.py" --case "$CASE" --work "$WORK" --output "$OUT" --summary --max-chars 3500 > "$WORK/pack_summary.json"
-head -c 3500 "$WORK/pack_summary.json"
-head -c 1200 "$OUT/final_reply_brief.md"
+head -c 1500 "$WORK/pack_summary.json"
+head -c 3500 "$OUT/final_reply_brief.md"
 ```
 
 打包时传入与查询相同的 `--questions` 参数（如有）。按原 `output_contract` 比对
